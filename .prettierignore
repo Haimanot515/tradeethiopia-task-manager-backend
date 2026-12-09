@@ -1,0 +1,15 @@
+node_modules
+dist
+build
+coverage
+logs
+*.log
+.env
+.env.*
+!.env.example
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+CHANGELOG.md
+.DS_Store
+*.pem

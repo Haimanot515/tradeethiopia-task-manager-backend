@@ -1,0 +1,11 @@
+#!/bin/sh
+
+echo "Running TradeEthiopia pre-push checks..."
+
+echo "📦 Building application..."
+npm run build
+
+echo "🧪 Running tests..."
+npm test
+
+echo "✅ Pre-push checks passed!"
