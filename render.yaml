@@ -9,7 +9,7 @@ services:
     region: frankfurt          # closest Render region to Ethiopia
     plan: free                 # use "starter" for an always-on scheduler and SMTP on 465/587
     branch: main
-    autoDeployTrigger: checksPass   # deploy only after the GitHub Actions CI passes
+    autoDeployTrigger: commit
     buildCommand: npm ci --include=dev && npm run build
     startCommand: node dist/main.js
     healthCheckPath: /api/health
@@ -39,15 +39,7 @@ services:
         sync: false            # your Vercel URL, e.g. https://tradeethiopia.vercel.app
       - key: APP_URL
         sync: false            # this service's URL, e.g. https://tradeethiopia-api.onrender.com
-      - key: SMTP_HOST
-        sync: false
-      - key: SMTP_PORT
-        sync: false
-      - key: SMTP_SECURE
-        sync: false
-      - key: SMTP_USER
-        sync: false
-      - key: SMTP_PASS
+      - key: BREVO_API_KEY
         sync: false
       - key: MAIL_FROM
         sync: false
