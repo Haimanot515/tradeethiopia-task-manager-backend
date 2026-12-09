@@ -48,7 +48,7 @@ async function bootstrap() {
 
   if (swaggerEnabled) {
     if (swaggerUser && swaggerPassword) {
-      app.use('/docs', basicAuth({ challenge: true, users: { [swaggerUser]: swaggerPassword } }));
+      app.use(['/docs', '/docs-json', '/docs-yaml'], basicAuth({ challenge: true, users: { [swaggerUser]: swaggerPassword } }));
     } else if (nodeEnv === 'production') {
       throw new Error('SWAGGER_USER and SWAGGER_PASSWORD are required when Swagger is enabled in production');
     }
@@ -77,10 +77,10 @@ async function bootstrap() {
           description: 'Enter your JWT access token',
         },
         'access-token',
-      )
-      .addServer(`http://localhost:${port}`, 'Local Development');
+      );
 
     if (publicUrl && publicUrl !== `http://localhost:${port}`) builder.addServer(publicUrl, 'Deployed');
+    builder.addServer(`http://localhost:${port}`, 'Local Development');
 
     builder.addTag('Authentication');
 

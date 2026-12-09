@@ -66,7 +66,7 @@ export class CreateTaskDto {
   @IsISO8601({ strict: true })
   deadline: string;
 
-  @ApiPropertyOptional({ description: 'Category id, or null to remove the category', nullable: true })
+  @ApiPropertyOptional({ type: String, description: 'Category id, or null to remove the category', nullable: true })
   @IsOptional()
   @IsMongoId()
   categoryId?: string | null;
@@ -77,6 +77,7 @@ export class CreateTaskDto {
   recurrence?: Recurrence;
 
   @ApiPropertyOptional({
+    type: Number,
     description: 'Custom reminder: hours before the deadline (1-168). null = default 24h.',
     nullable: true,
     example: 3,
