@@ -1,0 +1,57 @@
+# Render Blueprint - deploys straight from GitHub.
+# Render dashboard > New > Blueprint > pick this repo.
+# NOTE: free web services sleep after 15 idle minutes (the reminder scheduler stops)
+# and cannot use SMTP ports 25/465/587. See README "Deployment" before choosing a plan.
+services:
+  - type: web
+    name: tradeethiopia-api
+    runtime: node
+    region: frankfurt          # closest Render region to Ethiopia
+    plan: free                 # use "starter" for an always-on scheduler and SMTP on 465/587
+    branch: main
+    autoDeployTrigger: checksPass   # deploy only after the GitHub Actions CI passes
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: node dist/main.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.20.1
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY_HOPS
+        value: "1"
+      - key: APP_UTC_OFFSET_MINUTES
+        value: "180"
+      - key: REMINDER_ENABLED
+        value: "true"
+      - key: REMINDER_INTERVAL_SECONDS
+        value: "300"
+      - key: REMINDER_WINDOW_HOURS
+        value: "24"
+      - key: OTP_TTL_SECONDS
+        value: "300"
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      # ---- set these in the Render dashboard (never commit values) ----
+      - key: MONGODB_URI
+        sync: false
+      - key: FRONTEND_URL
+        sync: false            # your Vercel URL, e.g. https://tradeethiopia.vercel.app
+      - key: APP_URL
+        sync: false            # this service's URL, e.g. https://tradeethiopia-api.onrender.com
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_SECURE
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: SWAGGER_USER
+        sync: false
+      - key: SWAGGER_PASSWORD
+        sync: false

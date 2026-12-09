@@ -1,0 +1,67 @@
+name: tradeethiopia_backend-dev
+
+# Local stack: MongoDB + Mailpit (fake SMTP inbox) + optional API container.
+#   docker compose up -d                    # mongo + mailpit only; run the API with `npm run start:dev`
+#   docker compose --profile full up -d --build   # also run the API in a container
+# Mailpit inbox (OTP and reminder emails): http://localhost:8025
+
+services:
+  mongo:
+    image: mongo:7
+    container_name: tradeethiopia_mongo-dev
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MONGO_PORT:-27017}:27017"
+    volumes:
+      - tradeethiopia_mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    networks:
+      - default
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: tradeethiopia_mailpit-dev
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1025:1025" # SMTP
+      - "127.0.0.1:8025:8025" # web inbox
+    networks:
+      - default
+
+  api:
+    build: .
+    image: tradeethiopia_backend:dev-latest
+    container_name: tradeethiopia_backend-dev
+    profiles: ["full"]
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      APP_URL: http://localhost:4000
+      # Container-to-container addresses (override whatever .env has for localhost)
+      MONGODB_URI: mongodb://mongo:27017/tradeethiopia
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_SECURE: "false"
+      # Dev only: Swagger without auth is refused in production, so set credentials in .env
+      SWAGGER_ENABLED: "true"
+    ports:
+      - "127.0.0.1:4000:4000"
+    depends_on:
+      mongo:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    networks:
+      - default
+
+volumes:
+  tradeethiopia_mongo_data:
+    name: tradeethiopia_mongo_data
