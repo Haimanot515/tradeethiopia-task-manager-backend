@@ -27,6 +27,8 @@ import { Session, SessionDocument } from '../../database/schemas/session.schema'
 import { User, UserDocument } from '../../database/schemas/user.schema';
 import { SmtpMailService } from '../../infrastructure/email/smtp-mail.service';
 import {
+  ChangePasswordDto,
+  ConfirmChangePasswordDto,
   ForgotPasswordDto,
   LoginDto,
   RegisterDto,
@@ -233,6 +235,52 @@ export class AuthService {
     return { message: 'password_reset_successful' };
   }
 
+  // ---------- change password (signed in) ----------
+
+  async changePassword(userId: string, dto: ChangePasswordDto) {
+    const user = await this.userModel.findById(userId).select('+passwordHash');
+    if (!user) throw new UnauthorizedException('session_expired_or_invalid');
+
+    if (!(await bcrypt.compare(dto.currentPassword, user.passwordHash))) {
+      emitAudit(this.events, { action: AuditEvent.AUTH_PASSWORD_CHANGE_FAILED, userId: user.id, entity: 'User', entityId: user.id, outcome: 'FAILURE', severity: 'WARNING' });
+      throw new BadRequestException('invalid_current_password');
+    }
+
+    const issued = await this.issueOtp(user, OtpPurpose.PASSWORD_CHANGE);
+    emitAudit(this.events, { action: AuditEvent.AUTH_PASSWORD_CHANGE_REQUESTED, userId: user.id, entity: 'User', entityId: user.id });
+    return issued;
+  }
+
+  async resendChangePasswordOtp(userId: string, verificationId: string) {
+    await this.assertOwnOtp(userId, verificationId);
+    return this.resendOtp(verificationId, OtpPurpose.PASSWORD_CHANGE);
+  }
+
+  async confirmChangePassword(userId: string, sessionId: string, dto: ConfirmChangePasswordDto) {
+    await this.assertOwnOtp(userId, dto.verificationId);
+
+    const user = await this.userModel.findById(userId).select('+passwordHash');
+    if (!user) throw new UnauthorizedException('session_expired_or_invalid');
+
+    // Checked before the code is consumed, so the user can retry with another password.
+    if (await bcrypt.compare(dto.newPassword, user.passwordHash)) {
+      throw new BadRequestException('new_password_must_differ');
+    }
+
+    await this.consumeOtp(dto.verificationId, dto.otp, OtpPurpose.PASSWORD_CHANGE);
+
+    const passwordHash = await bcrypt.hash(dto.newPassword, this.bcryptRounds);
+    await this.userModel.updateOne({ _id: user._id }, { passwordHash });
+
+    // Every other device is signed out and pending codes are retired; this session stays.
+    await this.sessionModel.deleteMany({ userId: user._id, _id: { $ne: new Types.ObjectId(sessionId) } });
+    await this.otpModel.updateMany({ userId: user._id, usedAt: null }, { usedAt: new Date() });
+
+    emitAudit(this.events, { action: AuditEvent.AUTH_PASSWORD_CHANGED, userId: user.id, entity: 'User', entityId: user.id });
+    this.events?.emit(NotificationEvent.PASSWORD_CHANGED, { userId: user.id });
+    return { message: 'password_changed' };
+  }
+
   // ---------- refresh / logout / me ----------
 
   async refresh(refreshToken: string, meta: RequestMeta) {
@@ -348,6 +396,13 @@ export class AuthService {
     const issued = await this.issueOtp(user, purpose);
     emitAudit(this.events, { action: AuditEvent.AUTH_OTP_RESENT, userId: user.id, entity: 'User', entityId: user.id });
     return issued;
+  }
+
+  private async assertOwnOtp(userId: string, verificationId: string) {
+    const owned =
+      isValidObjectId(verificationId) &&
+      (await this.otpModel.exists({ _id: verificationId, userId: new Types.ObjectId(userId) }));
+    if (!owned) throw new BadRequestException('invalid_verification');
   }
 
   /** Verifies the code and burns it. Returns the owning user's id. */

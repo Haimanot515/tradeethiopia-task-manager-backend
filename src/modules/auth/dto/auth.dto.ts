@@ -115,3 +115,13 @@ export class RefreshTokenDto {
   @MaxLength(256)
   refreshToken: string;
 }
+
+export class ChangePasswordDto {
+  @ApiProperty({ description: 'Current account password', example: 'StrongPass123' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  currentPassword: string;
+}
+
+export class ConfirmChangePasswordDto extends ResetPasswordDto {}

@@ -9,6 +9,8 @@ import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { AuthService } from '../auth.service';
 import type { RequestMeta } from '../auth.service';
 import {
+  ChangePasswordDto,
+  ConfirmChangePasswordDto,
   ForgotPasswordDto,
   LoginDto,
   RefreshTokenDto,
@@ -105,6 +107,36 @@ export class AuthController {
   @ApiOperation({ summary: 'Verify the reset OTP and set a new password' })
   reset(@Body() dto: ResetPasswordDto) {
     return this.auth.resetPassword(dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @Throttle(STRICT)
+  @Post('change-password')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Change password step 1: check the current password and email a one-time code' })
+  changePassword(@CurrentUser() user: AuthUser, @Body() dto: ChangePasswordDto) {
+    return this.auth.changePassword(user.id, dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @Throttle(EMAILS)
+  @Post('change-password/resend')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Resend the password change OTP (subject to a cooldown)' })
+  resendChange(@CurrentUser() user: AuthUser, @Body() dto: ResendOtpDto) {
+    return this.auth.resendChangePasswordOtp(user.id, dto.verificationId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @Throttle(VERIFY)
+  @Post('change-password/verify')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Change password step 2: verify the OTP and set the new password' })
+  confirmChange(@CurrentUser() user: AuthUser, @Body() dto: ConfirmChangePasswordDto) {
+    return this.auth.confirmChangePassword(user.id, user.sessionId, dto);
   }
 
   @Post('refresh')

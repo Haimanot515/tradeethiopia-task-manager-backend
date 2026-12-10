@@ -107,6 +107,10 @@ export class SmtpMailService {
         subject: 'Your TradeEthiopia password reset code',
         intro: 'Use this code to reset your password:',
       },
+      [OtpPurpose.PASSWORD_CHANGE]: {
+        subject: 'Your TradeEthiopia password change code',
+        intro: 'Use this code to confirm your password change:',
+      },
       [OtpPurpose.EMAIL_VERIFICATION]: {
         subject: 'Verify your TradeEthiopia email',
         intro: 'Use this code to verify your email address and finish creating your account:',
