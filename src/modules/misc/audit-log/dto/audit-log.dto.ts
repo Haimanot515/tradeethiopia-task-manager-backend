@@ -4,7 +4,7 @@ import { IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsString, Matches,
 
 import { AuditEvent } from '../../../../common/enums/shared/audit-events.enum';
 
-export const AUDIT_ENTITIES = ['User', 'Task', 'Subtask', 'Category', 'Notification', 'Reminder', 'AuditLog'] as const;
+export const AUDIT_ENTITIES = ['User', 'Task', 'Subtask', 'Category', 'Notification', 'AuditLog'] as const;
 
 const toList = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.split(',').map((v) => v.trim()).filter(Boolean) : value;
