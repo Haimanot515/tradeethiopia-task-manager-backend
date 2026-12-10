@@ -17,8 +17,8 @@ const BREVO_URL = 'https://api.brevo.com/v3/smtp/email';
 /** Accepts "Name <a@b.com>" or "a@b.com" and returns both parts (Brevo rejects the combined form). */
 export function parseSender(raw: string): { name: string; email: string } {
   const match = /^\s*(?:"?([^"<]*)"?\s*)?<([^>]+)>\s*$/.exec(raw);
-  if (match) return { name: (match[1] ?? '').trim() || 'TradeEthiopia Tasks', email: match[2].trim() };
-  return { name: 'TradeEthiopia Tasks', email: raw.trim() };
+  if (match) return { name: (match[1] ?? '').trim() || 'TradeEthiopia', email: match[2].trim() };
+  return { name: 'TradeEthiopia', email: raw.trim() };
 }
 
 /**
@@ -39,7 +39,7 @@ export class SmtpMailService {
 
     this.brevoKey = (this.config.get<string>('BREVO_API_KEY') ?? '').trim();
     this.from =
-      this.config.get<string>('MAIL_FROM') || 'TradeEthiopia Tasks <no-reply@example.com>';
+      this.config.get<string>('MAIL_FROM') || 'TradeEthiopia <no-reply@example.com>';
 
     this.transporter = host
       ? nodemailer.createTransport({
@@ -137,13 +137,13 @@ export class SmtpMailService {
 
     const text =
       `Hi ${name},\n\nYour task "${taskTitle}" is due within the next 24 hours.\n` +
-      `Deadline: ${deadlineText}\n\nOpen TradeEthiopia Tasks to review it.`;
+      `Deadline: ${deadlineText}\n\nOpen TradeEthiopia to review it.`;
 
     const html =
       `<p>Hi ${escapeHtml(name)},</p>` +
       `<p>Your task <strong>${escapeHtml(taskTitle)}</strong> is due within the next 24 hours.</p>` +
       `<p><strong>Deadline:</strong> ${escapeHtml(deadlineText)}</p>` +
-      `<p>Open TradeEthiopia Tasks to review it.</p>`;
+      `<p>Open TradeEthiopia to review it.</p>`;
 
     await this.send({ to, subject, text, html });
   }

@@ -25,11 +25,11 @@ export class EmailNotificationProvider implements NotificationChannelProvider {
   async send(message: NotificationChannelMessage): Promise<void> {
     if (!message.to.email) throw new Error('no_email_address');
 
-    const text = `Hi ${message.to.name},\n\n${message.body}\n\nOpen TradeEthiopia Tasks to review it.`;
+    const text = `Hi ${message.to.name},\n\n${message.body}\n\nOpen TradeEthiopia to review it.`;
     const html =
       `<p>Hi ${escapeHtml(message.to.name)},</p>` +
       `<p>${escapeHtml(message.body)}</p>` +
-      `<p>Open TradeEthiopia Tasks to review it.</p>`;
+      `<p>Open TradeEthiopia to review it.</p>`;
 
     await this.mail.send({ to: message.to.email, subject: message.title, text, html });
   }

@@ -51,7 +51,7 @@ export default () => ({
     secure: String(process.env.SMTP_SECURE ?? 'false').toLowerCase() === 'true',
     user: process.env.SMTP_USER || '',
     pass: process.env.SMTP_PASS || '',
-    from: process.env.MAIL_FROM || 'TradeEthiopia Tasks <no-reply@example.com>',
+    from: process.env.MAIL_FROM || 'TradeEthiopia <no-reply@example.com>',
   },
 
   reminder: {
