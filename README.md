@@ -80,3 +80,85 @@ npm test
 
 ## Screenshots / demo
 _Add screenshots or a link to a short demo recording._
+
+## Tech stack
+
+| Area | Technology |
+| --- | --- |
+| Language and runtime | TypeScript on Node.js |
+| Framework | NestJS 11 (modular controllers, services, DTOs, guards) |
+| Database | MongoDB Atlas with Mongoose (`@nestjs/mongoose`) |
+| Authentication | JWT access and refresh tokens (`@nestjs/jwt`, Passport), sessions, email OTP for register, login and password change |
+| Email | SMTP delivery (Brevo) for verification codes and deadline reminders |
+| Background work | `@nestjs/schedule` for task and subtask reminders, recurring tasks |
+| Events | `@nestjs/event-emitter` for the audit log and notification listeners |
+| API docs | OpenAPI (Swagger) with bearer token authorization |
+| Migrations | `migrate-mongo` |
+| Testing | Jest (unit specs and e2e) |
+| Code quality | oxlint, Prettier, EditorConfig, Husky git hooks with commit checks |
+| CI and deployment | GitHub Actions, Docker and docker-compose, Render (`render.yaml`) |
+
+### Modules
+
+- **auth**: register, login with OTP, refresh, logout, password reset and change
+- **core**: tasks (with subtasks, priorities, recurrence), task date views (day, week, month, year, board), categories, profile, dashboard
+- **misc**: audit log (filters, summary, CSV export), notifications, reminders
+
+<details>
+<summary>Full dependency list</summary>
+
+**Runtime**
+
+- `@nestjs/common` ^11.2.12
+- `@nestjs/config` ^4.0.4
+- `@nestjs/core` ^11.2.12
+- `@nestjs/event-emitter` ^3.1.0
+- `@nestjs/jwt` ^11.0.2
+- `@nestjs/mongoose` ^11.0.4
+- `@nestjs/passport` ^11.0.5
+- `@nestjs/platform-express` ^11.2.12
+- `@nestjs/schedule` ^6.1.3
+- `@nestjs/swagger` ^11.4.8
+- `@nestjs/throttler` ^6.8.0
+- `bcrypt` ^6.0.0
+- `class-transformer` ^0.5.1
+- `class-validator` ^0.15.1
+- `express-basic-auth` ^1.2.1
+- `helmet` ^9.0.0
+- `joi` ^18.3.2
+- `mongoose` ^9.13.3
+- `nodemailer` ^10.6.5
+- `passport` ^0.7.0
+- `passport-jwt` ^4.0.1
+- `reflect-metadata` ^0.2.2
+- `rxjs` ^7.8.1
+
+**Development**
+
+- `@nestjs/cli` ^12.0.0
+- `@nestjs/mau` ^0.2.6
+- `@nestjs/schematics` ^12.0.0
+- `@nestjs/testing` ^11.2.12
+- `@types/bcrypt` ^6.0.0
+- `@types/express` ^5.0.0
+- `@types/jest` ^30.0.0
+- `@types/node` ^24.0.0
+- `@types/nodemailer` ^8.0.2
+- `@types/passport-jwt` ^4.0.2
+- `@types/supertest` ^7.0.0
+- `dotenv` ^18.0.10
+- `husky` ^9.1.7
+- `jest` ^30.0.0
+- `migrate-mongo` ^14.0.7
+- `oxlint` ^1.58.0
+- `oxlint-tsgolint` ^7.0.2001
+- `prettier` ^3.4.2
+- `source-map-support` ^0.5.21
+- `supertest` ^7.0.0
+- `ts-jest` ^29.4.0
+- `ts-loader` ^9.5.2
+- `ts-node` ^10.9.2
+- `tsconfig-paths` ^4.2.0
+- `typescript` ^6.0.2
+
+</details>
