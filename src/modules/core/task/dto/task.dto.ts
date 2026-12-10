@@ -36,6 +36,19 @@ export class SubtaskInputDto {
   @IsOptional()
   @IsBoolean()
   completed?: boolean;
+
+  @ApiPropertyOptional({ type: String, description: 'Subtask deadline, ISO 8601. Must not be later than the task deadline.', nullable: true, example: '2026-12-14T09:00:00+03:00' })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  deadline?: string | null;
+
+  @ApiPropertyOptional({ type: Number, description: 'Remind this many hours before the subtask deadline (1-168). null = default 24h.', nullable: true, example: 2 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(168)
+  reminderHoursBefore?: number | null;
 }
 
 export class CreateTaskDto {
@@ -108,6 +121,19 @@ export class CreateSubtaskDto {
   @IsNotEmpty()
   @MaxLength(200)
   title: string;
+
+  @ApiPropertyOptional({ type: String, description: 'Subtask deadline, ISO 8601. Must not be later than the task deadline.', nullable: true, example: '2026-12-14T09:00:00+03:00' })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  deadline?: string | null;
+
+  @ApiPropertyOptional({ type: Number, description: 'Remind this many hours before the subtask deadline (1-168). null = default 24h.', nullable: true, example: 2 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(168)
+  reminderHoursBefore?: number | null;
 }
 
 export class UpdateSubtaskDto {
@@ -123,6 +149,19 @@ export class UpdateSubtaskDto {
   @IsOptional()
   @IsBoolean()
   completed?: boolean;
+
+  @ApiPropertyOptional({ type: String, description: 'Subtask deadline, ISO 8601. Must not be later than the task deadline. null clears it.', nullable: true, example: '2026-12-14T09:00:00+03:00' })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  deadline?: string | null;
+
+  @ApiPropertyOptional({ type: Number, description: 'Remind this many hours before the subtask deadline (1-168). null = default 24h.', nullable: true, example: 2 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(168)
+  reminderHoursBefore?: number | null;
 }
 
 export class TaskQueryDto {

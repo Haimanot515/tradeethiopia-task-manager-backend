@@ -11,7 +11,16 @@ export class Subtask {
   title: string;
 
   @Prop({ type: Boolean, default: false })
-  completed: boolean; 
+  completed: boolean;
+
+  @Prop({ type: Date, default: null })
+  deadline: Date | null;
+
+  @Prop({ type: Number, default: null, min: 1, max: 168 })
+  reminderHoursBefore: number | null;
+
+  @Prop({ type: Date, default: null })
+  reminderSentAt: Date | null;
 }
 export const SubtaskSchema = SchemaFactory.createForClass(Subtask);
 
@@ -50,19 +59,16 @@ export class Task {
   @Prop({ type: Date, default: null })
   completedAt: Date | null;
 
-  // Used by the reminder job (step 3). Reset to null whenever the deadline changes.
+  // Reset to null whenever the deadline changes.
   @Prop({ type: Date, default: null })
   reminderSentAt: Date | null;
 
-  // Bonus: repeat daily or weekly. Completing the task creates the next one.
   @Prop({ type: String, enum: Object.values(Recurrence), default: Recurrence.NONE })
   recurrence: Recurrence;
 
-  // Bonus: remind this many hours before the deadline. null = use the global window (24h).
   @Prop({ type: Number, default: null, min: 1, max: 168 })
   reminderHoursBefore: number | null;
 
-  // Set once the next occurrence has been created, so it can never be created twice.
   @Prop({ type: Date, default: null })
   nextOccurrenceCreatedAt: Date | null;
 

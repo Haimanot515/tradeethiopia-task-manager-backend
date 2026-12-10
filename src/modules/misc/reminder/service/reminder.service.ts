@@ -26,7 +26,6 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly events?: EventEmitter2,
   ) {}
 
-  // ---------- config ----------
 
   private num(key: string, fallback: number): number {
     const raw = this.config.get<string>(key);
@@ -42,7 +41,6 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
     return this.num('REMINDER_WINDOW_HOURS', DEFAULT_WINDOW_HOURS);
   }
 
-  // ---------- scheduler ----------
 
   onModuleInit() {
     if (String(this.config.get('REMINDER_ENABLED') ?? 'true') === 'false') {
@@ -53,7 +51,7 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
     const seconds = this.intervalSeconds;
     this.timer = setInterval(() => void this.tick(), seconds * 1000);
     this.logger.log(`Reminder job started: every ${seconds}s, window ${this.windowHours}h`);
-    void this.tick(); // also run once at startup
+    void this.tick();
   }
 
   onModuleDestroy() {
@@ -70,7 +68,6 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  // ---------- the job ----------
 
   private formatDeadline(deadline: Date): string {
     const raw = this.config.get<string>('APP_UTC_OFFSET_MINUTES');
@@ -80,22 +77,21 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
     return `${iso.slice(0, 10)} ${iso.slice(11, 16)} (${timeZoneLabel()})`;
   }
 
-  /** Emails the owner of every incomplete task due within the window. Returns how many were sent. */
   async sendDueReminders(now: Date = new Date()): Promise<number> {
-    if (this.running) return 0; // never let two runs overlap
+    if (this.running) return 0;
     this.running = true;
 
     try {
       const HOUR = 60 * 60 * 1000;
-      // Upper bound for the index; each task's own window is checked precisely in $expr below.
+
       const until = new Date(now.getTime() + Math.max(this.windowHours, MAX_REMINDER_HOURS) * HOUR);
 
-      // Not completed, not overdue (deadline still in the future), due soon, not reminded yet.
+
       const due = {
         status: { $ne: TaskStatus.COMPLETED },
         reminderSentAt: null,
         deadline: { $gt: now, $lte: until },
-        // Custom reminders: use the task's own reminderHoursBefore, else the global window.
+
         $expr: {
           $lte: [
             '$deadline',
@@ -105,7 +101,7 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
       };
 
       const tasks = await this.taskModel.find(due).sort({ deadline: 1 }).limit(BATCH_SIZE).lean();
-      if (tasks.length === 0) return 0;
+      if (tasks.length === 0) return await this.sendDueSubtaskReminders(now);
 
       const users = await this.userModel
         .find({ _id: { $in: tasks.map((t) => t.userId) } })
@@ -118,7 +114,7 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
         const user = userById.get(String(task.userId));
         if (!user) continue;
 
-        // Claim the task first. If another run (or server) already claimed it, this returns null.
+
         const claimed = await this.taskModel.findOneAndUpdate(
           { _id: task._id, ...due },
           { reminderSentAt: now },
@@ -137,14 +133,75 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
             deadlineText: this.formatDeadline(task.deadline),
           });
         } catch (err) {
-          // Release the claim so the next run retries this task.
+
           await this.taskModel.updateOne({ _id: task._id, reminderSentAt: now }, { reminderSentAt: null });
           this.logger.error(`Reminder email failed for task ${String(task._id)}: ${(err as Error).message}`);
         }
       }
-      return sent;
+      return sent + (await this.sendDueSubtaskReminders(now));
     } finally {
       this.running = false;
     }
+  }
+
+  // Subtask reminders use the same claim-then-send pattern, so a subtask is never emailed twice.
+  private async sendDueSubtaskReminders(now: Date): Promise<number> {
+    const HOUR = 60 * 60 * 1000;
+    const until = new Date(now.getTime() + Math.max(this.windowHours, MAX_REMINDER_HOURS) * HOUR);
+
+    const tasks = await this.taskModel
+      .find({
+        status: { $ne: TaskStatus.COMPLETED },
+        subtasks: { $elemMatch: { completed: false, reminderSentAt: null, deadline: { $gt: now, $lte: until } } },
+      })
+      .sort({ deadline: 1 })
+      .limit(BATCH_SIZE)
+      .lean();
+    if (tasks.length === 0) return 0;
+
+    const users = await this.userModel
+      .find({ _id: { $in: tasks.map((t) => t.userId) } })
+      .select('name email emailNotifications')
+      .lean();
+    const userById = new Map(users.map((u) => [String(u._id), u]));
+
+    let sent = 0;
+    for (const task of tasks) {
+      const user = userById.get(String(task.userId));
+      if (!user) continue;
+
+      for (const sub of (task.subtasks ?? []) as any[]) {
+        if (sub.completed || sub.reminderSentAt || !sub.deadline) continue;
+        const windowMs = (sub.reminderHoursBefore ?? this.windowHours) * HOUR;
+        if (sub.deadline.getTime() <= now.getTime() || sub.deadline.getTime() > now.getTime() + windowMs) continue;
+
+        const claimed = await this.taskModel.updateOne(
+          { _id: task._id, subtasks: { $elemMatch: { _id: sub._id, reminderSentAt: null, completed: false } } },
+          { $set: { 'subtasks.$.reminderSentAt': now } },
+        );
+        if (claimed.modifiedCount !== 1) continue;
+
+        const label = `${sub.title} (subtask of ${task.title})`;
+        try {
+          if (user.emailNotifications !== false) {
+            await this.mail.sendReminder(user.email, user.name, label, this.formatDeadline(sub.deadline));
+          }
+          sent++;
+          this.events?.emit(NotificationEvent.TASK_DUE_SOON, {
+            userId: String(task.userId),
+            taskId: String(task._id),
+            taskTitle: label,
+            deadlineText: this.formatDeadline(sub.deadline),
+          });
+        } catch (err) {
+          await this.taskModel.updateOne(
+            { _id: task._id, subtasks: { $elemMatch: { _id: sub._id, reminderSentAt: now } } },
+            { $set: { 'subtasks.$.reminderSentAt': null } },
+          );
+          this.logger.error(`Subtask reminder email failed for task ${String(task._id)}: ${(err as Error).message}`);
+        }
+      }
+    }
+    return sent;
   }
 }

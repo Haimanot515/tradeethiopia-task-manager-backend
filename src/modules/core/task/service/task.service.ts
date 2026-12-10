@@ -15,6 +15,7 @@ import { DateRange } from '../../../../common/utils/date-range.util';
 import {
   CreateSubtaskDto,
   CreateTaskDto,
+  SubtaskInputDto,
   TaskQueryDto,
   UpdateSubtaskDto,
   UpdateTaskDto,
@@ -40,11 +41,33 @@ export class TaskService {
     @Optional() private readonly events?: EventEmitter2,
   ) {}
 
-  // ---------- helpers ----------
 
   private oid(id: string, error = 'task_not_found'): Types.ObjectId {
     if (!isValidObjectId(id)) throw new NotFoundException(error);
     return new Types.ObjectId(id);
+  }
+
+  private buildSubtask(input: SubtaskInputDto | CreateSubtaskDto, taskDeadline: Date) {
+    const deadline = input.deadline ? new Date(input.deadline) : null;
+    const reminderHoursBefore = input.reminderHoursBefore ?? null;
+    this.assertSubtaskSchedule(deadline, reminderHoursBefore, taskDeadline);
+    return {
+      title: input.title,
+      completed: 'completed' in input ? !!input.completed : false,
+      deadline,
+      reminderHoursBefore,
+      reminderSentAt: null,
+    };
+  }
+
+  private assertSubtaskSchedule(deadline: Date | null, reminderHoursBefore: number | null, taskDeadline: Date) {
+    if (reminderHoursBefore !== null && deadline === null) {
+      throw new BadRequestException('subtask_reminder_requires_deadline');
+    }
+    // A subtask may never be due after its parent task.
+    if (deadline && deadline.getTime() > taskDeadline.getTime()) {
+      throw new BadRequestException('subtask_deadline_after_task_deadline');
+    }
   }
 
   private view(t: TaskDocument) {
@@ -61,6 +84,9 @@ export class TaskService {
         id: s._id.toString() as string,
         title: s.title as string,
         completed: !!s.completed,
+        deadline: (s.deadline ?? null) as Date | null,
+        reminderHoursBefore: (s.reminderHoursBefore ?? null) as number | null,
+        isOverdue: !s.completed && !!s.deadline && s.deadline.getTime() < Date.now(),
       })),
       subtaskProgress: {
         completed: subtasks.filter((s) => s.completed).length,
@@ -75,7 +101,6 @@ export class TaskService {
     };
   }
 
-  /** undefined = not provided, null = clear it, string = must be one of the user's categories */
   private async resolveCategory(userId: string, categoryId?: string | null) {
     if (categoryId === undefined) return undefined;
     if (categoryId === null) return null;
@@ -106,11 +131,7 @@ export class TaskService {
     });
   }
 
-  /**
-   * Recurring tasks: when a daily/weekly task is completed, create the next one.
-   * The claim on `nextOccurrenceCreatedAt` is atomic, so even if the task is completed,
-   * re-opened and completed again (or two requests race), only one copy is ever created.
-   */
+  // The atomic claim on nextOccurrenceCreatedAt guarantees only one copy is ever created.
   private async spawnNextOccurrence(userId: string, task: TaskDocument) {
     if (!task.recurrence || task.recurrence === Recurrence.NONE) return;
 
@@ -123,7 +144,7 @@ export class TaskService {
     try {
       const step = (task.recurrence === Recurrence.DAILY ? 1 : 7) * DAY_MS;
       let next = task.deadline.getTime() + step;
-      while (next <= Date.now()) next += step; // never create a task that is already overdue
+      while (next <= Date.now()) next += step;
 
       const created = await this.taskModel.create({
         userId: task.userId,
@@ -134,19 +155,26 @@ export class TaskService {
         status: TaskStatus.PENDING,
         deadline: new Date(next),
         categoryId: task.categoryId ?? null,
-        subtasks: (task.subtasks as any[]).map((s) => ({ title: s.title, completed: false })),
+        subtasks: (task.subtasks as any[]).map((s) =>
+          s.deadline
+            ? {
+                title: s.title,
+                completed: false,
+                deadline: new Date(s.deadline.getTime() + (next - task.deadline.getTime())),
+                reminderHoursBefore: s.reminderHoursBefore ?? null,
+              }
+            : { title: s.title, completed: false },
+        ),
         recurrence: task.recurrence,
         reminderHoursBefore: task.reminderHoursBefore ?? null,
       });
       emitAudit(this.events, { action: AuditEvent.TASK_CREATED, userId, entity: 'Task', entityId: created.id, entityLabel: created.title, metadata: { recurringFrom: task.id } });
     } catch (err) {
-      // Release the claim so a later completion can try again.
       await this.taskModel.updateOne({ _id: task._id }, { nextOccurrenceCreatedAt: null });
       throw err;
     }
   }
 
-  // ---------- Kanban board (bonus) ----------
 
   async board(userId: string, q: BoardQueryDto) {
     const base: QueryFilter<TaskDocument> = { userId: new Types.ObjectId(userId) };
@@ -173,7 +201,6 @@ export class TaskService {
     return { columns: { pending, in_progress: inProgress, completed } };
   }
 
-  // ---------- Calendar (bonus) ----------
 
   async inRange(userId: string, range: DateRange) {
     const items = await this.taskModel
@@ -183,7 +210,6 @@ export class TaskService {
     return items.map((t) => this.view(t));
   }
 
-  // ---------- CRUD ----------
 
   async create(userId: string, dto: CreateTaskDto) {
     const categoryId = await this.resolveCategory(userId, dto.categoryId);
@@ -199,7 +225,7 @@ export class TaskService {
       status,
       deadline: new Date(dto.deadline),
       categoryId: categoryId ?? null,
-      subtasks: (dto.subtasks ?? []).map((s) => ({ title: s.title, completed: !!s.completed })),
+      subtasks: (dto.subtasks ?? []).map((s) => this.buildSubtask(s, new Date(dto.deadline))),
       completedAt: status === TaskStatus.COMPLETED ? new Date() : null,
       recurrence: dto.recurrence ?? Recurrence.NONE,
       reminderHoursBefore: dto.reminderHoursBefore ?? null,
@@ -215,7 +241,7 @@ export class TaskService {
     if (q.status) filter.status = q.status;
     if (q.priority) filter.priority = q.priority;
     if (q.categoryId) filter.categoryId = new Types.ObjectId(q.categoryId);
-    if (range) filter.deadline = { $gte: range.start, $lt: range.end }; // start inclusive, end exclusive
+    if (range) filter.deadline = { $gte: range.start, $lt: range.end };
 
     const dir = q.order === 'desc' ? -1 : 1;
     const sort: Record<string, 1 | -1> =
@@ -261,9 +287,11 @@ export class TaskService {
 
     if (dto.deadline !== undefined) {
       const newDeadline = new Date(dto.deadline);
+      const latestSubtask = (task.subtasks as any[]).reduce((max, s) => (s.deadline ? Math.max(max, s.deadline.getTime()) : max), 0);
+      if (latestSubtask > newDeadline.getTime()) throw new BadRequestException('task_deadline_before_subtask_deadline');
       if (newDeadline.getTime() !== task.deadline.getTime()) {
         task.deadline = newDeadline;
-        task.reminderSentAt = null; // a new deadline is eligible for a new reminder
+        task.reminderSentAt = null;
       }
     }
 
@@ -273,7 +301,7 @@ export class TaskService {
     if (dto.recurrence !== undefined) task.recurrence = dto.recurrence;
     if (dto.reminderHoursBefore !== undefined && dto.reminderHoursBefore !== (task.reminderHoursBefore ?? null)) {
       task.reminderHoursBefore = dto.reminderHoursBefore;
-      task.reminderSentAt = null; // a new reminder interval is eligible for a new reminder
+      task.reminderSentAt = null;
     }
 
     await task.save();
@@ -308,13 +336,12 @@ export class TaskService {
     return { message: 'task_deleted' };
   }
 
-  // ---------- subtasks ----------
 
   async addSubtask(userId: string, id: string, dto: CreateSubtaskDto) {
     const task = await this.findOwned(userId, id);
     if (task.subtasks.length >= MAX_SUBTASKS) throw new BadRequestException('too_many_subtasks');
 
-    task.subtasks.push({ title: dto.title, completed: false });
+    task.subtasks.push(this.buildSubtask(dto, task.deadline));
     await task.save();
     emitAudit(this.events, { action: AuditEvent.SUBTASK_ADDED, userId, entity: 'Subtask', entityId: null, entityLabel: dto.title, metadata: { taskId: id } });
     return this.view(task);
@@ -327,6 +354,17 @@ export class TaskService {
 
     if (dto.title !== undefined) sub.title = dto.title;
     if (dto.completed !== undefined) sub.completed = dto.completed;
+
+    const deadline = dto.deadline === undefined ? (sub.deadline ?? null) : dto.deadline === null ? null : new Date(dto.deadline);
+    const keptHours = dto.deadline === null ? null : (sub.reminderHoursBefore ?? null);
+    const hours = dto.reminderHoursBefore === undefined ? keptHours : dto.reminderHoursBefore;
+    const scheduleChanged = dto.deadline !== undefined || dto.reminderHoursBefore !== undefined;
+    if (scheduleChanged) {
+      this.assertSubtaskSchedule(deadline, hours, task.deadline);
+      sub.deadline = deadline;
+      sub.reminderHoursBefore = hours;
+      sub.reminderSentAt = null;
+    }
 
     await task.save();
     emitAudit(this.events, { action: AuditEvent.SUBTASK_UPDATED, userId, entity: 'Subtask', entityId: subtaskId, metadata: { taskId: id } });
