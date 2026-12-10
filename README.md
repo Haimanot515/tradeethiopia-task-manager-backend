@@ -162,3 +162,28 @@ _Add screenshots or a link to a short demo recording._
 - `typescript` ^6.0.2
 
 </details>
+
+## Docker
+
+The backend is containerised with **Docker** and orchestrated locally with **Docker Compose**.
+
+- `Dockerfile` builds the production image of the NestJS app.
+- `docker-compose.yml` starts the application and its services together with one command, using the settings in `.env`.
+- `.dockerignore` keeps `node_modules`, `dist` and secrets out of the image.
+
+### Run with Docker Compose
+
+```bash
+cp .env.example .env        # then fill in your own values
+docker compose up --build   # build the image and start everything
+docker compose down         # stop and remove the containers
+```
+
+### Build and run the image on its own
+
+```bash
+docker build -t tradeethiopia-task-manager .
+docker run --env-file .env -p 5000:5000 tradeethiopia-task-manager
+```
+
+The API is then available at `http://localhost:5000/api` (set `PORT` in `.env` to change the port).
