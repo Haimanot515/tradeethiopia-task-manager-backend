@@ -125,7 +125,7 @@ export class SmtpMailService {
 
     const html =
       `<p>Hi ${escapeHtml(name)},</p><p>${intro}</p>` +
-      `<p style="font-size:28px;font-weight:700;letter-spacing:6px">${code}</p>` +
+      `<p style="font-size:28px;font-weight:700;letter-spacing:6px;display:inline-block;padding:12px 20px;border:2px dashed #999;border-radius:8px;user-select:all;-webkit-user-select:all;display:inline-block;padding:12px 20px;border:2px dashed #999;border-radius:8px;user-select:all;-webkit-user-select:all;display:inline-block;padding:12px 20px;border:2px dashed #999;border-radius:8px;user-select:all;-webkit-user-select:all">${code}</p>` +
       `<p>It expires in ${ttlMinutes} minutes and can be used once. ` +
       `If this wasn't you, you can ignore this email.</p>`;
 
