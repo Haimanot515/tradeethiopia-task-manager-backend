@@ -1,11 +1,15 @@
 export enum AuditEvent {
   PROFILE_UPDATED = 'profile.updated',
   AUTH_REGISTERED = 'auth.registered',
+  AUTH_REGISTER_REJECTED = 'auth.register_rejected',
   AUTH_EMAIL_VERIFIED = 'auth.email_verified',
   AUTH_LOGIN_REQUESTED = 'auth.login_requested',
   AUTH_LOGIN_VERIFIED = 'auth.login_verified',
   AUTH_LOGIN_FAILED = 'auth.login_failed',
+  AUTH_LOGIN_BLOCKED = 'auth.login_blocked',
   AUTH_OTP_RESENT = 'auth.otp_resent',
+  AUTH_OTP_FAILED = 'auth.otp_failed',
+  AUTH_OTP_LOCKED = 'auth.otp_locked',
   AUTH_TOKEN_REFRESHED = 'auth.token_refreshed',
   AUTH_REFRESH_REUSE_DETECTED = 'auth.refresh_reuse_detected',
   AUTH_PASSWORD_RESET_REQUESTED = 'auth.password_reset_requested',
@@ -20,9 +24,21 @@ export enum AuditEvent {
   CATEGORY_DELETED = 'category.deleted',
   TASK_CREATED = 'task.created',
   TASK_UPDATED = 'task.updated',
+  TASK_STATUS_CHANGED = 'task.status_changed',
   TASK_COMPLETED = 'task.completed',
   TASK_DELETED = 'task.deleted',
   SUBTASK_ADDED = 'subtask.added',
   SUBTASK_UPDATED = 'subtask.updated',
   SUBTASK_REMOVED = 'subtask.removed',
+  REMINDER_SENT = 'reminder.sent',
+  REMINDER_FAILED = 'reminder.failed',
+  NOTIFICATION_READ = 'notification.read',
+  NOTIFICATION_UNREAD = 'notification.unread',
+  NOTIFICATION_READ_ALL = 'notification.read_all',
+  NOTIFICATION_DELETED = 'notification.deleted',
+  NOTIFICATION_CLEARED = 'notification.cleared',
+  AUDIT_EXPORTED = 'audit.exported',
 }
+
+// Token refreshes happen constantly in the background, so they can be hidden from the default view.
+export const BACKGROUND_EVENTS: string[] = [AuditEvent.AUTH_TOKEN_REFRESHED];

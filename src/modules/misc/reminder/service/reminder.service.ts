@@ -4,12 +4,14 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
+import { AuditEvent } from '../../../../common/enums/shared/audit-events.enum';
 import { NotificationEvent } from '../../../../common/enums/shared/notification-events.enum';
 import { TaskStatus } from '../../../../common/enums/task-status.enum';
 import { timeZoneLabel } from '../../../../common/utils/date-range.util';
 import { Task, TaskDocument } from '../../../../database/schemas/task.schema';
 import { User, UserDocument } from '../../../../database/schemas/user.schema';
 import { SmtpMailService } from '../../../../infrastructure/email/smtp-mail.service';
+import { emitAudit } from '../../audit-log/events/audit.events';
 import { BATCH_SIZE, DEFAULT_INTERVAL_SECONDS, DEFAULT_WINDOW_HOURS, MAX_REMINDER_HOURS } from './reminder.constants';
 
 @Injectable()
@@ -126,6 +128,14 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
             await this.mail.sendReminder(user.email, user.name, task.title, this.formatDeadline(task.deadline));
           }
           sent++;
+          emitAudit(this.events, {
+            action: AuditEvent.REMINDER_SENT,
+            userId: String(task.userId),
+            entity: 'Task',
+            entityId: String(task._id),
+            entityLabel: task.title,
+            metadata: { deadline: this.formatDeadline(task.deadline), emailed: user.emailNotifications !== false },
+          });
           this.events?.emit(NotificationEvent.TASK_DUE_SOON, {
             userId: String(task.userId),
             taskId: String(task._id),
@@ -133,6 +143,16 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
             deadlineText: this.formatDeadline(task.deadline),
           });
         } catch (err) {
+          emitAudit(this.events, {
+            action: AuditEvent.REMINDER_FAILED,
+            userId: String(task.userId),
+            entity: 'Task',
+            entityId: String(task._id),
+            entityLabel: task.title,
+            outcome: 'FAILURE',
+            severity: 'WARNING',
+            metadata: { error: String((err as Error).message).replace(/[^\s@]+@[^\s@]+/g, '[redacted]').slice(0, 200) },
+          });
 
           await this.taskModel.updateOne({ _id: task._id, reminderSentAt: now }, { reminderSentAt: null });
           this.logger.error(`Reminder email failed for task ${String(task._id)}: ${(err as Error).message}`);
@@ -187,6 +207,14 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
             await this.mail.sendReminder(user.email, user.name, label, this.formatDeadline(sub.deadline));
           }
           sent++;
+          emitAudit(this.events, {
+            action: AuditEvent.REMINDER_SENT,
+            userId: String(task.userId),
+            entity: 'Subtask',
+            entityId: String(sub._id),
+            entityLabel: sub.title,
+            metadata: { taskId: String(task._id), taskTitle: task.title, deadline: this.formatDeadline(sub.deadline), emailed: user.emailNotifications !== false },
+          });
           this.events?.emit(NotificationEvent.TASK_DUE_SOON, {
             userId: String(task.userId),
             taskId: String(task._id),
@@ -194,6 +222,16 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
             deadlineText: this.formatDeadline(sub.deadline),
           });
         } catch (err) {
+          emitAudit(this.events, {
+            action: AuditEvent.REMINDER_FAILED,
+            userId: String(task.userId),
+            entity: 'Subtask',
+            entityId: String(sub._id),
+            entityLabel: sub.title,
+            outcome: 'FAILURE',
+            severity: 'WARNING',
+            metadata: { taskId: String(task._id), error: String((err as Error).message).replace(/[^\s@]+@[^\s@]+/g, '[redacted]').slice(0, 200) },
+          });
           await this.taskModel.updateOne(
             { _id: task._id, subtasks: { $elemMatch: { _id: sub._id, reminderSentAt: now } } },
             { $set: { 'subtasks.$.reminderSentAt': null } },

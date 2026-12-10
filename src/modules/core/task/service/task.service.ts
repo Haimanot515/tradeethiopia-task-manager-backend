@@ -113,6 +113,28 @@ export class TaskService {
     return new Types.ObjectId(categoryId);
   }
 
+  // The fields worth showing in the audit log as "before and after".
+  private snapshot(t: TaskDocument) {
+    return {
+      title: t.title,
+      priority: t.priority,
+      status: t.status,
+      deadline: t.deadline ? t.deadline.toISOString() : null,
+      categoryId: t.categoryId ? String(t.categoryId) : null,
+      recurrence: t.recurrence ?? null,
+      reminderHoursBefore: t.reminderHoursBefore ?? null,
+      description: (t.description ?? '').slice(0, 80),
+    };
+  }
+
+  private diff(before: Record<string, unknown>, after: Record<string, unknown>) {
+    const out: Record<string, { from: unknown; to: unknown }> = {};
+    for (const key of Object.keys(after)) {
+      if (before[key] !== after[key]) out[key] = { from: before[key], to: after[key] };
+    }
+    return out;
+  }
+
   private async findOwned(userId: string, id: string): Promise<TaskDocument> {
     const task = await this.taskModel.findOne({
       _id: this.oid(id),
@@ -271,6 +293,7 @@ export class TaskService {
   async update(userId: string, id: string, dto: UpdateTaskDto) {
     const task = await this.findOwned(userId, id);
     const wasCompleted = task.status === TaskStatus.COMPLETED;
+    const before = this.snapshot(task);
 
     if (dto.title !== undefined) task.title = dto.title;
     if (dto.description !== undefined) task.description = dto.description.trim();
@@ -306,7 +329,11 @@ export class TaskService {
 
     await task.save();
     const fields = Object.entries(dto).filter(([, v]) => v !== undefined).map(([k]) => k);
-    emitAudit(this.events, { action: AuditEvent.TASK_UPDATED, userId, entity: 'Task', entityId: task.id, entityLabel: task.title, metadata: { fields } });
+    const changes = this.diff(before, this.snapshot(task));
+    emitAudit(this.events, { action: AuditEvent.TASK_UPDATED, userId, entity: 'Task', entityId: task.id, entityLabel: task.title, metadata: { fields, changes } });
+    if (before.status !== task.status) {
+      emitAudit(this.events, { action: AuditEvent.TASK_STATUS_CHANGED, userId, entity: 'Task', entityId: task.id, entityLabel: task.title, metadata: { from: before.status, to: task.status } });
+    }
     if (!wasCompleted && task.status === TaskStatus.COMPLETED) {
       this.notifyCompleted(userId, task);
       await this.spawnNextOccurrence(userId, task);
@@ -317,9 +344,11 @@ export class TaskService {
   async complete(userId: string, id: string) {
     const task = await this.findOwned(userId, id);
     if (task.status !== TaskStatus.COMPLETED) {
+      const from = task.status;
       task.status = TaskStatus.COMPLETED;
       task.completedAt = new Date();
       await task.save();
+      emitAudit(this.events, { action: AuditEvent.TASK_STATUS_CHANGED, userId, entity: 'Task', entityId: task.id, entityLabel: task.title, metadata: { from, to: task.status } });
       this.notifyCompleted(userId, task);
       await this.spawnNextOccurrence(userId, task);
     }
@@ -327,12 +356,12 @@ export class TaskService {
   }
 
   async remove(userId: string, id: string) {
-    const res = await this.taskModel.deleteOne({
+    const deleted = await this.taskModel.findOneAndDelete({
       _id: this.oid(id),
       userId: new Types.ObjectId(userId),
     });
-    if (res.deletedCount === 0) throw new NotFoundException('task_not_found');
-    emitAudit(this.events, { action: AuditEvent.TASK_DELETED, userId, entity: 'Task', entityId: id, severity: 'WARNING' });
+    if (!deleted) throw new NotFoundException('task_not_found');
+    emitAudit(this.events, { action: AuditEvent.TASK_DELETED, userId, entity: 'Task', entityId: id, entityLabel: deleted.title, severity: 'WARNING', metadata: { status: deleted.status, subtasks: deleted.subtasks.length } });
     return { message: 'task_deleted' };
   }
 
@@ -343,7 +372,7 @@ export class TaskService {
 
     task.subtasks.push(this.buildSubtask(dto, task.deadline));
     await task.save();
-    emitAudit(this.events, { action: AuditEvent.SUBTASK_ADDED, userId, entity: 'Subtask', entityId: null, entityLabel: dto.title, metadata: { taskId: id } });
+    emitAudit(this.events, { action: AuditEvent.SUBTASK_ADDED, userId, entity: 'Subtask', entityId: null, entityLabel: dto.title, metadata: { taskId: id, taskTitle: task.title } });
     return this.view(task);
   }
 
@@ -353,6 +382,7 @@ export class TaskService {
     if (!sub) throw new NotFoundException('subtask_not_found');
 
     if (dto.title !== undefined) sub.title = dto.title;
+    const wasDone = !!sub.completed;
     if (dto.completed !== undefined) sub.completed = dto.completed;
 
     const deadline = dto.deadline === undefined ? (sub.deadline ?? null) : dto.deadline === null ? null : new Date(dto.deadline);
@@ -367,18 +397,19 @@ export class TaskService {
     }
 
     await task.save();
-    emitAudit(this.events, { action: AuditEvent.SUBTASK_UPDATED, userId, entity: 'Subtask', entityId: subtaskId, metadata: { taskId: id } });
+    emitAudit(this.events, { action: AuditEvent.SUBTASK_UPDATED, userId, entity: 'Subtask', entityId: subtaskId, entityLabel: sub.title, metadata: { taskId: id, taskTitle: task.title, ...(wasDone !== !!sub.completed ? { completed: !!sub.completed } : {}) } });
     return this.view(task);
   }
 
   async removeSubtask(userId: string, id: string, subtaskId: string) {
     const task = await this.findOwned(userId, id);
     const before = task.subtasks.length;
+    const removed = (task.subtasks as any[]).find((s) => s._id.toString() === subtaskId);
     task.subtasks = (task.subtasks as any[]).filter((s) => s._id.toString() !== subtaskId) as any;
     if (task.subtasks.length === before) throw new NotFoundException('subtask_not_found');
 
     await task.save();
-    emitAudit(this.events, { action: AuditEvent.SUBTASK_REMOVED, userId, entity: 'Subtask', entityId: subtaskId, metadata: { taskId: id } });
+    emitAudit(this.events, { action: AuditEvent.SUBTASK_REMOVED, userId, entity: 'Subtask', entityId: subtaskId, entityLabel: removed?.title, metadata: { taskId: id, taskTitle: task.title } });
     return this.view(task);
   }
 }

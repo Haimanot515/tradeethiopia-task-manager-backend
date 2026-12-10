@@ -1,13 +1,16 @@
-import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types, isValidObjectId } from 'mongoose';
 
+import { AuditEvent } from '../../../../common/enums/shared/audit-events.enum';
 import { NotificationType } from '../../../../common/enums/shared/notification-events.enum';
 import {
   Notification,
   NotificationDocument,
 } from '../../../../database/schemas/notification.schema';
 import { User, UserDocument } from '../../../../database/schemas/user.schema';
+import { emitAudit } from '../../audit-log/events/audit.events';
 import { NotificationQueryDto } from '../dto/notification.dto';
 import {
   NOTIFICATION_CHANNEL_PROVIDERS,
@@ -38,7 +41,12 @@ export class NotificationService {
     @InjectModel(Notification.name) private readonly notificationModel: Model<NotificationDocument>,
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     @Inject(NOTIFICATION_CHANNEL_PROVIDERS) private readonly providers: NotificationChannelProvider[],
+    @Optional() private readonly events?: EventEmitter2,
   ) {}
+
+  private audit(userId: string, action: AuditEvent, entityId: string | null, label: string | null, metadata?: Record<string, unknown>) {
+    emitAudit(this.events, { action, userId, entity: 'Notification', entityId, entityLabel: label, metadata: metadata ?? null });
+  }
 
   // ---------- helpers ----------
 
@@ -181,6 +189,7 @@ export class NotificationService {
     if (!n.readAt) {
       n.readAt = new Date();
       await n.save();
+      this.audit(userId, AuditEvent.NOTIFICATION_READ, n.id as string, n.title);
     }
     return this.view(n);
   }
@@ -190,6 +199,7 @@ export class NotificationService {
     if (n.readAt) {
       n.readAt = null;
       await n.save();
+      this.audit(userId, AuditEvent.NOTIFICATION_UNREAD, n.id as string, n.title);
     }
     return this.view(n);
   }
@@ -199,15 +209,17 @@ export class NotificationService {
       { userId: new Types.ObjectId(userId), readAt: null },
       { readAt: new Date() },
     );
+    if (res.modifiedCount > 0) this.audit(userId, AuditEvent.NOTIFICATION_READ_ALL, null, null, { count: res.modifiedCount });
     return { updated: res.modifiedCount };
   }
 
   async remove(userId: string, id: string) {
-    const res = await this.notificationModel.deleteOne({
+    const res = await this.notificationModel.findOneAndDelete({
       _id: this.oid(id),
       userId: new Types.ObjectId(userId),
     });
-    if (res.deletedCount === 0) throw new NotFoundException('notification_not_found');
+    if (!res) throw new NotFoundException('notification_not_found');
+    this.audit(userId, AuditEvent.NOTIFICATION_DELETED, id, res.title);
     return { message: 'notification_deleted' };
   }
 
@@ -216,6 +228,7 @@ export class NotificationService {
       userId: new Types.ObjectId(userId),
       readAt: { $ne: null },
     });
+    if (res.deletedCount > 0) this.audit(userId, AuditEvent.NOTIFICATION_CLEARED, null, null, { count: res.deletedCount });
     return { deleted: res.deletedCount };
   }
 }

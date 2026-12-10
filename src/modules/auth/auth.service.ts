@@ -119,7 +119,10 @@ export class AuthService {
     const email = this.normalizeEmail(dto.email);
 
     const existing = await this.userModel.findOne({ email });
-    if (existing?.emailVerifiedAt) throw new ConflictException('email_already_registered');
+    if (existing?.emailVerifiedAt) {
+      emitAudit(this.events, { action: AuditEvent.AUTH_REGISTER_REJECTED, userId: existing.id, entity: 'User', entityId: existing.id, outcome: 'FAILURE', severity: 'WARNING', metadata: { reason: 'email_already_registered' } });
+      throw new ConflictException('email_already_registered');
+    }
 
     const passwordHash = await bcrypt.hash(dto.password, this.bcryptRounds);
     let user: UserDocument;
@@ -176,6 +179,7 @@ export class AuthService {
     if (!user.emailVerifiedAt) {
       // Right password but the email was never confirmed: send a fresh verification code instead.
       const pending = await this.issueOtp(user, OtpPurpose.EMAIL_VERIFICATION);
+      emitAudit(this.events, { action: AuditEvent.AUTH_LOGIN_BLOCKED, userId: user.id, entity: 'User', entityId: user.id, outcome: 'FAILURE', severity: 'WARNING', metadata: { reason: 'email_not_verified' } });
       throw new ForbiddenException({ message: 'email_not_verified', ...pending, email: user.email });
     }
 
@@ -411,18 +415,34 @@ export class AuthService {
     code: string,
     purpose: OtpPurpose,
   ): Promise<Types.ObjectId> {
-    const invalid = () => new BadRequestException('invalid_or_expired_otp');
     const maxAttempts = this.otpMaxAttempts;
 
-    if (!isValidObjectId(verificationId)) throw invalid();
+    // Every rejected code is written to the audit log with the reason.
+    const failed = (userId: Types.ObjectId | null, reason: string, extra: Record<string, unknown> = {}) =>
+      emitAudit(this.events, {
+        action: AuditEvent.AUTH_OTP_FAILED,
+        userId: userId ? userId.toString() : null,
+        entity: 'User',
+        entityId: userId ? userId.toString() : null,
+        outcome: 'FAILURE',
+        severity: 'WARNING',
+        metadata: { purpose, reason, ...extra },
+      });
+    const invalid = (userId: Types.ObjectId | null = null, reason = 'expired_or_used') => {
+      failed(userId, reason);
+      return new BadRequestException('invalid_or_expired_otp');
+    };
+
+    if (!isValidObjectId(verificationId)) throw invalid(null, 'unknown_verification');
 
     const record = await this.otpModel.findById(verificationId);
     if (!record || record.purpose !== purpose || record.usedAt || record.expiresAt <= new Date()) {
-      throw invalid();
+      throw invalid(record && record.purpose === purpose ? record.userId : null);
     }
 
     if (record.attempts >= maxAttempts) {
       await this.otpModel.updateOne({ _id: record._id }, { usedAt: new Date() });
+      emitAudit(this.events, { action: AuditEvent.AUTH_OTP_LOCKED, userId: record.userId.toString(), entity: 'User', entityId: record.userId.toString(), outcome: 'FAILURE', severity: 'CRITICAL', metadata: { purpose } });
       throw new BadRequestException('too_many_otp_attempts');
     }
 
@@ -434,8 +454,11 @@ export class AuthService {
       );
       const remaining = Math.max(0, maxAttempts - (updated?.attempts ?? maxAttempts));
 
+      failed(record.userId, 'wrong_code', { attemptsRemaining: remaining });
+
       if (remaining === 0) {
         await this.otpModel.updateOne({ _id: record._id }, { usedAt: new Date() });
+        emitAudit(this.events, { action: AuditEvent.AUTH_OTP_LOCKED, userId: record.userId.toString(), entity: 'User', entityId: record.userId.toString(), outcome: 'FAILURE', severity: 'CRITICAL', metadata: { purpose } });
       }
       throw new BadRequestException({ message: 'invalid_otp', attemptsRemaining: remaining });
     }
@@ -451,7 +474,7 @@ export class AuthService {
       { usedAt: new Date() },
       { new: true },
     );
-    if (!claimed) throw invalid();
+    if (!claimed) throw invalid(record.userId);
 
     return record.userId;
   }

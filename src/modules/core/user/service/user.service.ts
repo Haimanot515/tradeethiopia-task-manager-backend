@@ -35,16 +35,27 @@ export class UserService {
     if (dto.name !== undefined) changes.name = dto.name;
     if (dto.emailNotifications !== undefined) changes.emailNotifications = dto.emailNotifications;
 
+    const old = await this.userModel.findById(userId).select('name emailNotifications').lean();
     const user = await this.userModel.findByIdAndUpdate(userId, changes, { new: true });
-    if (!user) throw new NotFoundException('user_not_found');
+    if (!user || !old) throw new NotFoundException('user_not_found');
 
-    emitAudit(this.events, {
-      action: AuditEvent.PROFILE_UPDATED,
-      userId,
-      entity: 'User',
-      entityId: userId,
-      metadata: { fields: Object.keys(changes) },
-    });
+    // Only fields whose value really changed are recorded, with the old and new value.
+    const diff: Record<string, { from: unknown; to: unknown }> = {};
+    if (changes.name !== undefined && changes.name !== old.name) diff.name = { from: old.name, to: changes.name };
+    const wasOn = old.emailNotifications !== false;
+    if (changes.emailNotifications !== undefined && changes.emailNotifications !== wasOn) {
+      diff.emailNotifications = { from: wasOn, to: changes.emailNotifications };
+    }
+
+    if (Object.keys(diff).length > 0) {
+      emitAudit(this.events, {
+        action: AuditEvent.PROFILE_UPDATED,
+        userId,
+        entity: 'User',
+        entityId: userId,
+        metadata: { fields: Object.keys(diff), changes: diff },
+      });
+    }
     return this.view(user);
   }
 }

@@ -7,6 +7,7 @@ import basicAuth from 'express-basic-auth';
 import helmet from 'helmet';
 
 import { AppModule } from './app.module';
+import { requestContext } from './common/context/request-context';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
@@ -27,6 +28,7 @@ async function bootstrap() {
     }),
   );
 
+  app.use(requestContext);
   app.setGlobalPrefix('api');
   app.enableCors({
     origin: config.getOrThrow<string[]>('cors.origins'),

@@ -8,6 +8,7 @@ function build(task: unknown = null) {
   const taskModel = {
     findOne: jest.fn().mockResolvedValue(task),
     deleteOne: jest.fn().mockResolvedValue({ deletedCount: 0 }),
+    findOneAndDelete: jest.fn().mockResolvedValue(null),
   };
   const events = { emit: jest.fn() };
   const service = new TaskService(taskModel as any, {} as any, events as any);

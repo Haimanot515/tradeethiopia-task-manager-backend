@@ -68,15 +68,15 @@ export class CategoryService {
     const _id = this.oid(id);
     const uid = new Types.ObjectId(userId);
 
-    const deleted = await this.categoryModel.deleteOne({ _id, userId: uid });
-    if (deleted.deletedCount === 0) throw new NotFoundException('category_not_found');
+    const deleted = await this.categoryModel.findOneAndDelete({ _id, userId: uid });
+    if (!deleted) throw new NotFoundException('category_not_found');
 
     // Tasks keep existing, they just become uncategorised.
     const res = await this.taskModel.updateMany(
       { userId: uid, categoryId: _id },
       { categoryId: null },
     );
-    emitAudit(this.events, { action: AuditEvent.CATEGORY_DELETED, userId, entity: 'Category', entityId: id, severity: 'WARNING', metadata: { tasksUnassigned: res.modifiedCount } });
+    emitAudit(this.events, { action: AuditEvent.CATEGORY_DELETED, userId, entity: 'Category', entityId: id, entityLabel: deleted.name, severity: 'WARNING', metadata: { tasksUnassigned: res.modifiedCount } });
     return { message: 'category_deleted', tasksUnassigned: res.modifiedCount };
   }
 }

@@ -107,3 +107,11 @@ export function yearRange(year?: number): DateRange {
   const y = year ?? todayLocal().y;
   return build(localMidnight(y, 1, 1), localMidnight(y + 1, 1, 1));
 }
+
+// An instant written as local date and time in the application time zone.
+export function formatLocalDateTime(d: Date): { date: string; time: string; dateTime: string; timeZone: string } {
+  const iso = new Date(d.getTime() + offsetMinutes() * 60_000).toISOString();
+  const date = iso.slice(0, 10);
+  const time = iso.slice(11, 19);
+  return { date, time, dateTime: `${date} ${time}`, timeZone: timeZoneLabel() };
+}
